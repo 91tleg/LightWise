@@ -28,13 +28,13 @@ float measVar( float z ) noexcept
     return sigma * sigma;
 }
 
-void seed( filter::Kalman1D & kf,
+void seed( filter::Kalman1D & kalman,
            float zP, bool pRead, float rP,
            float zS, bool sRead, float rS ) noexcept
 {
-    if( pRead && sRead ) { kf.reset( 0.5f * ( zP + zS ), 0.5f * ( rP + rS ) ); }
-    else if( pRead )     { kf.reset( zP, rP ); }
-    else                 { kf.reset( zS, rS ); }
+    if( pRead && sRead ) { kalman.reset( 0.5f * ( zP + zS ), 0.5f * ( rP + rS ) ); }
+    else if( pRead )     { kalman.reset( zP, rP ); }
+    else                 { kalman.reset( zS, rS ); }
 }
 
 } /* anonymous namespace */
@@ -44,7 +44,7 @@ Manager::Manager( AmbientSensor & primary,
                   filter::Kalman1D & filter ) noexcept
     : primary_ { primary }
     , secondary_ { secondary }
-    , kf_ { filter }
+    , kalman_ { filter }
     , primaryFaults_ { kFaultLimit, kFaultMax }
     , secondaryFaults_ { kFaultLimit, kFaultMax }
 {
@@ -55,16 +55,18 @@ SensorHealth Manager::process( float zP, bool pRead, float zS, bool sRead ) noex
     const float rP { pRead ? measVar( zP ) : 0.0f };
     const float rS { sRead ? measVar( zS ) : 0.0f };
 
-    if( !kf_.initialized() )
+    if( !kalman_.initialized() )
     {
-        seed( kf_, zP, pRead, rP, zS, sRead, rS );
+        seed( kalman_, zP, pRead, rP, zS, sRead, rS );
     }
 
-    kf_.predict();
+    kalman_.predict();
 
     /* Which measurements agree with the model's prediction? */
-    bool pGood { pRead && ( kf_.nis( zP, rP ) <= kGate ) };
-    bool sGood { sRead && ( kf_.nis( zS, rS ) <= kGate ) };
+    bool pGood { pRead &&
+                 ( kalman_.normalizedInnovationSquared( zP, rP ) <= kGate ) };
+    bool sGood { sRead &&
+                 ( kalman_.normalizedInnovationSquared( zS, rS ) <= kGate ) };
     bool ambiguous { false };
     const bool crossChecked { pRead && sRead };
 
@@ -77,7 +79,7 @@ SensorHealth Manager::process( float zP, bool pRead, float zS, bool sRead ) noex
         {
             /* Sensors agree with each other; if the model disagrees with
                both, it's a real step change: trust the sensors. */
-            if( !pGood && !sGood ) { kf_.inflate( kStepInflate ); }
+            if( !pGood && !sGood ) { kalman_.inflateVariance( kStepInflate ); }
             pGood = true;
             sGood = true;
         }
@@ -99,8 +101,9 @@ SensorHealth Manager::process( float zP, bool pRead, float zS, bool sRead ) noex
         {
             /* Sustained disagreement: the model can't arbitrate by gating,
                so blame whichever sensor sits farther from the estimate. */
-            const float dP { ( zP > kf_.x() ) ? ( zP - kf_.x() ) : ( kf_.x() - zP ) };
-            const float dS { ( zS > kf_.x() ) ? ( zS - kf_.x() ) : ( kf_.x() - zS ) };
+            const float x { kalman_.estimate() };
+            const float dP { ( zP > x ) ? ( zP - x ) : ( x - zP ) };
+            const float dS { ( zS > x ) ? ( zS - x ) : ( x - zS ) };
             const float gap { ( zP > zS ) ? ( zP - zS ) : ( zS - zP ) };
             const float margin { kArbitrateMargin * gap };
 
@@ -120,13 +123,13 @@ SensorHealth Manager::process( float zP, bool pRead, float zS, bool sRead ) noex
            widen its variance by the disagreement so P doesn't collapse
            onto a blend of a possibly bad sensor. */
         const float d { zP - zS };
-        kf_.update( 0.5f * ( zP + zS ),
-                    0.25f * ( rP + rS ) + 0.25f * d * d );
+        kalman_.update( 0.5f * ( zP + zS ),
+                        0.25f * ( rP + rS ) + 0.25f * d * d );
     }
     else
     {
-        if( pGood ) { kf_.update( zP, rP ); }
-        if( sGood ) { kf_.update( zS, rS ); }
+        if( pGood ) { kalman_.update( zP, rP ); }
+        if( sGood ) { kalman_.update( zS, rS ); }
 
         /* Recover from a sustained real change that only one sensor saw */
         if( pGood || sGood )
@@ -138,7 +141,7 @@ SensorHealth Manager::process( float zP, bool pRead, float zS, bool sRead ) noex
             ++rejectStreak_;
             if( rejectStreak_ >= kReseedLimit )
             {
-                seed( kf_, zP, pRead, rP, zS, sRead, rS );
+                seed( kalman_, zP, pRead, rP, zS, sRead, rS );
                 rejectStreak_ = 0U;
             }
         }
@@ -191,12 +194,12 @@ bool Manager::update( Data & data ) noexcept
 
     if( result )
     {
-        data.lux = kf_.x();
+        data.lux = kalman_.estimate();
     }
     data.health = health;
 
     LOGI( "ambient_manager", "x: %f, P: %f, zP: %f, zS: %f, fP: %u, fS: %u",
-          kf_.x(), kf_.p(), zP, zS,
+          kalman_.estimate(), kalman_.estimateVariance(), zP, zS,
           static_cast< unsigned >( primaryFaults_.count() ),
           static_cast< unsigned >( secondaryFaults_.count() ) );
 

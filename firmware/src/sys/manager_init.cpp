@@ -28,7 +28,7 @@ namespace mgr
 
         constexpr char kTag[] { "ManagerInit" };
 
-        constinit filter::Kalman1D sAmbientKf { 4.0f };
+        constinit filter::Kalman1D sAmbientKalman { 4.0f };
 
         constinit filter::EMA< int8_t  > sTempFilter   { 0.1f };
         constinit filter::EMA< uint8_t > sHumFilter    { 0.1f };
@@ -37,7 +37,7 @@ namespace mgr
 
         ambient::Manager sAmbientManager { device::alsPt19Primary,
                                            device::alsPt19Secondary,
-                                           sAmbientKf };
+                                           sAmbientKalman };
 
         th::Manager sThManager { device::aht20Primary,
                                  sTempFilter,

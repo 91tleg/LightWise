@@ -60,7 +60,7 @@ private:
 
     AmbientSensor & primary_;
     AmbientSensor & secondary_;
-    filter::Kalman1D & kf_;
+    filter::Kalman1D & kalman_;
 
     filter::FaultCounter primaryFaults_;
     filter::FaultCounter secondaryFaults_;
