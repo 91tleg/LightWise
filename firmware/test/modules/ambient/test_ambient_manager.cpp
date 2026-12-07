@@ -18,8 +18,8 @@ class AmbientManagerTest : public ::testing::Test
 protected:
     MockAmbientSensor mockPrimary;
     MockAmbientSensor mockSecondary;
-    filter::Kalman1D  kf { 4.0f };
-    Manager           mgr { mockPrimary, mockSecondary, kf };
+    filter::Kalman1D  kalman { 4.0f };
+    Manager           mgr { mockPrimary, mockSecondary, kalman };
     Data              data {};
 
     void ExpectRead( MockAmbientSensor & mock, float value, bool success = true )

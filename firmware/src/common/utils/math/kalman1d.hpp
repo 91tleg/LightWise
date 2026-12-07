@@ -8,43 +8,52 @@ namespace filter
 class Kalman1D
 {
 public:
-    constexpr explicit Kalman1D( float q ) noexcept : q_ { q } {}
-
-    void reset( float z, float r ) noexcept
+    constexpr explicit Kalman1D( float processVariance ) noexcept
+        : processVariance_ { processVariance }
     {
-        x_ = z;
-        p_ = r;
-        init_ = true;
     }
 
-    void predict() noexcept { p_ += q_; }
+    void reset( float measurement, float measurementVariance ) noexcept
+    {
+        estimate_ = measurement;
+        estimateVariance_ = measurementVariance;
+        initialized_ = true;
+    }
+
+    void predict() noexcept { estimateVariance_ += processVariance_; }
 
     /* Normalized innovation squared for a candidate measurement */
-    float nis( float z, float r ) const noexcept
+    float normalizedInnovationSquared( float measurement,
+                                       float measurementVariance ) const noexcept
     {
-        const float y { z - x_ };
-        return ( y * y ) / ( p_ + r );
+        const float innovation { measurement - estimate_ };
+        return ( innovation * innovation ) /
+               ( estimateVariance_ + measurementVariance );
     }
 
-    void update( float z, float r ) noexcept
+    void update( float measurement, float measurementVariance ) noexcept
     {
-        const float k { p_ / ( p_ + r ) };
-        x_ += k * ( z - x_ );
-        p_ *= ( 1.0f - k );
+        const float gain { estimateVariance_ /
+                           ( estimateVariance_ + measurementVariance ) };
+        estimate_ += gain * ( measurement - estimate_ );
+        estimateVariance_ *= ( 1.0f - gain );
     }
 
     /* Widen uncertainty so a real step change is accepted quickly */
-    void inflate( float extra ) noexcept { p_ += extra; }
+    void inflateVariance( float extraVariance ) noexcept
+    {
+        estimateVariance_ += extraVariance;
+    }
 
-    float x() const noexcept { return x_; }
-    float p() const noexcept { return p_; }
-    bool  initialized() const noexcept { return init_; }
+    float estimate() const noexcept { return estimate_; }
+    float estimateVariance() const noexcept { return estimateVariance_; }
+    bool  initialized() const noexcept { return initialized_; }
 
 private:
-    float q_;
-    float x_ { 0.0f };
-    float p_ { 0.0f };
-    bool  init_ { false };
+    float processVariance_;
+    float estimate_ { 0.0f };
+    float estimateVariance_ { 0.0f };
+    bool  initialized_ { false };
 };
 
 } /* namespace filter */
